@@ -1,0 +1,72 @@
+name: Extract RH facts
+
+on:
+  workflow_dispatch:
+    inputs:
+      proof_repo:
+        description: Lean project to extract from
+        default: leanprover-community/riemann-hypothesis
+      proof_ref:
+        description: Commit of the proof repo
+        default: 44ae7b953aef6070f0a4207a2b0cec67a85e80b3
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      files: ${{ steps.list.outputs.files }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: echo "files=$(jq -c . rh/files.json)" >> "$GITHUB_OUTPUT"
+
+  extract:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        file: ${{ fromJSON(needs.plan.outputs.files) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.proof_repo }}
+          ref: ${{ inputs.proof_ref }}
+          path: rh-proof
+      - name: Free runner disk (caches need ~25 GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost \
+            /usr/local/lib/node_modules /usr/share/miniconda /opt/microsoft
+          df -h / | tail -1
+      - name: Install elan
+        run: |
+          curl -sSfL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Fetch build caches
+        working-directory: rh-proof
+        run: lake exe cache get
+      - name: Extract facts
+        working-directory: rh-proof
+        run: |
+          # Elaboration options mirror the proof's lakefile.toml [leanOptions].
+          lake env lean --tstack=400000 --run "$GITHUB_WORKSPACE/Extract.lean" \
+            "src/${{ matrix.file }}" \
+            autoImplicit=false relaxedAutoImplicit=false maxSynthPendingDepth=3 \
+            pp.unicode.fun=true maxHeartbeats=4000000 > /tmp/raw.out
+          mkdir -p "$GITHUB_WORKSPACE/facts/$(dirname '${{ matrix.file }}')"
+          # Keep only the JSON object (elaboration noise may precede it).
+          out="$GITHUB_WORKSPACE/facts/$(dirname '${{ matrix.file }}')/$(basename '${{ matrix.file }}' .lean).json"
+          grep -o '{".*' /tmp/raw.out > "$out"
+          jq -e '.errors == 0' "$out" > /dev/null || echo "::warning::elaboration errors in ${{ matrix.file }}"
+      - name: Artifact name
+        id: name
+        run: echo "name=facts-$(echo '${{ matrix.file }}' | tr '/' '__' | sed 's/\.lean$//')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: facts/
+          retention-days: 7

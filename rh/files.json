@@ -1,0 +1,11 @@
+[
+ "Lib/ClassField/GreenbergWiles/CocycleCounts.lean",
+ "Lib/ClassField/LocalDuality/DualityInequality.lean",
+ "Lib/Cohomology/ProjectiveLine/TiltedLineFormula.lean",
+ "Lib/GaloisRep/BaseChange/GlobalRoot.lean",
+ "Lib/LocalGL/Green/CuspidalFunctions.lean",
+ "Lib/PadicComparison/Descent/AlmostDescent.lean",
+ "Lib/PadicComparison/HodgeTate/Map.lean",
+ "Lib/Shimura/Deformation/TangentBound.lean",
+ "Lib/Shimura/Uniformisation/BallModel.lean"
+]
